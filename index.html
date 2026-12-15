@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Stats Tracker</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #12242c;
+    --panel: #1a313b;
+    --well: #0e1c23;
+    --line: #35525e;
+    --text: #edf4f2;
+    --muted: #a6bcc1;
+    --kills: #22a7c7;
+    --deaths: #d9603f;
+    --danger-text: #ff9a7d;
+    --gold: #f2c14b;
+    --gold-ink: #241b02;
+    --body: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+    --score: Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", sans-serif-condensed, "Arial Narrow", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--body); }
+  h1, h2, h3, p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+  .page { max-width: 1040px; margin: 0 auto; padding: 20px 20px 96px; }
+  .score { font-family: var(--score); font-stretch: condensed; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+  .muted { color: var(--muted); }
+
+  /* Header */
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+  .top h1 { font-size: 1.25rem; font-weight: 650; }
+  .top a { color: inherit; text-decoration: none; }
+  .warning { background: #4a2a1f; border-radius: 6px; padding: 12px 16px; margin-bottom: 20px; }
+
+  /* Buttons and fields */
+  .btn { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 9px 16px; min-height: 44px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #24404c; }
+  .btn-main { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
+  .btn-main:hover { background: #ffd56e; }
+  .btn-danger { color: var(--danger-text); }
+  .btn-danger-fill { background: #b8452a; border-color: #b8452a; color: #fff; }
+  .btn-danger-fill:hover { background: #a03a22; }
+
+  .field { display: block; min-width: 0; }
+  .field > span { display: block; font-size: .875rem; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field select { width: 100%; min-height: 44px; padding: 8px 12px; background: var(--well); border: 1px solid var(--line); border-radius: 6px; }
+  .error { color: var(--danger-text); font-size: .9375rem; }
+  .error:empty { display: none; }
+
+  /* Log a session: the form is the sum itself, kills ÷ deaths = K/D */
+  .log { background: var(--panel); border-radius: 10px; padding: 24px; margin-bottom: 36px; display: grid; gap: 20px 40px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .log h2 { font-size: 1.125rem; grid-column: 1 / -1; }
+  .sum { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1.15fr); gap: 0 14px; align-items: end; }
+  .sum label, .sum .result > span { display: block; text-align: center; color: var(--muted); font-size: .9375rem; margin-bottom: 6px; }
+  .sum input, .sum output { display: block; width: 100%; height: 112px; text-align: center; font-size: 4.5rem; }
+  .sum input { background: var(--well); border: 0; border-bottom: 5px solid; border-radius: 6px 6px 0 0; padding: 0 4px; appearance: textfield; -moz-appearance: textfield; }
+  .sum input::-webkit-inner-spin-button, .sum input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .sum input::placeholder { color: #58747f; opacity: 1; }
+  #logKills { border-color: var(--kills); }
+  #logDeaths { border-color: var(--deaths); }
+  .sum output { line-height: 112px; white-space: nowrap; }
+  .sum .long { font-size: 3rem; }
+  .sum .op { font-size: 2.25rem; color: var(--muted); height: 112px; line-height: 112px; }
+  .log .bar { grid-column: 1; align-self: start; }
+  .details { grid-column: 2; grid-row: 2 / span 2; display: grid; gap: 12px; align-content: start; }
+  .log .submit { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 16px; flex-wrap: wrap; }
+  .log .submit .btn { min-width: 180px; }
+
+  /* Kills against deaths. The notch marks a K/D of 1.00 */
+  .bar { position: relative; height: 10px; display: flex; gap: 2px; }
+  .bar i { display: block; height: 100%; border-radius: 3px; transition: flex-grow .25s ease-out; flex: 1 1 0; min-width: 0; background: #2a4550; }
+  .bar.on i:first-child { background: var(--kills); }
+  .bar.on i:nth-child(2) { background: var(--deaths); }
+  .bar::after { content: ""; position: absolute; left: calc(50% - 1px); top: -4px; bottom: -4px; width: 2px; background: var(--text); }
+
+  /* Game cards */
+  .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .section-head h2 { font-size: 1.375rem; }
+  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+  .game { display: grid; grid-template-columns: 1fr auto; gap: 12px 16px; align-items: end; padding: 18px; background: var(--panel); border: 1px solid transparent; border-radius: 6px; color: inherit; text-decoration: none; }
+  .game:hover { border-color: var(--line); background: #1e3844; }
+  .game h3 { font-size: 1.125rem; line-height: 1.3; overflow-wrap: anywhere; align-self: start; }
+  .game .kd { font-size: 2.75rem; text-align: right; }
+  .game .kd small { display: block; font: 400 .875rem/1.4 var(--body); color: var(--muted); }
+  .game .bar, .game .facts { grid-column: 1 / -1; }
+  .facts { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: .9375rem; }
+  .facts b { color: var(--text); font-weight: 600; }
+
+  .empty { background: var(--panel); border-radius: 10px; padding: 40px 24px; }
+  .empty h2 { font-size: 1.5rem; margin-bottom: 6px; }
+  .empty form { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-top: 20px; max-width: 520px; }
+  .empty .field { flex: 1 1 220px; }
+  .empty .error { flex-basis: 100%; }
+
+  /* One game */
+  .back { display: inline-block; color: var(--muted); padding: 6px 0; margin-bottom: 4px; }
+  .game-head { display: flex; justify-content: space-between; align-items: start; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 20px; }
+  .game-head h2 { font-size: 2rem; line-height: 1.2; overflow-wrap: anywhere; min-width: 0; }
+  .game-head h2:focus { outline: none; }
+  .game-head div { display: flex; gap: 8px; }
+  .totals { display: flex; flex-wrap: wrap; gap: 12px 44px; margin-bottom: 18px; }
+  .totals dt { color: var(--muted); font-size: .9375rem; }
+  .totals dd { margin: 4px 0 0; font-size: 2.25rem; }
+  .totals-bar { margin-bottom: 8px; }
+  .block { margin-top: 36px; }
+  .block > h3 { font-size: 1.125rem; margin-bottom: 12px; }
+
+  .chart { position: relative; background: var(--panel); border-radius: 6px; padding: 16px 12px 10px; }
+  .chart svg { display: block; width: 100%; touch-action: pan-y; }
+  .chart text { fill: var(--muted); font: 13px var(--body); font-variant-numeric: tabular-nums; }
+  .chart-note { font-size: .875rem; margin-top: 8px; }
+  .tip { position: absolute; top: 12px; pointer-events: none; background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font-size: .875rem; line-height: 1.4; white-space: nowrap; }
+  .tip b { display: block; font-size: 1.125rem; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: right; font-weight: 400; font-size: .9375rem; color: var(--muted); padding: 0 12px 8px; }
+  td { text-align: right; padding: 10px 12px; border-top: 1px solid #2a4550; font-variant-numeric: tabular-nums; vertical-align: top; line-height: 30px; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; width: 100%; }
+  th:last-child, td:last-child { padding-right: 0; }
+  td .note { color: var(--muted); font-size: .9375rem; line-height: 1.45; overflow-wrap: anywhere; max-width: 60ch; }
+  td .score { font-size: 1.5rem; line-height: 30px; }
+  td:first-child > span { white-space: nowrap; }
+  .row-actions { display: flex; gap: 4px; justify-content: flex-end; }
+  .row-actions button { border: 0; background: none; padding: 0 8px; min-height: 30px; border-radius: 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; color: var(--muted); }
+  .row-actions button:hover { color: var(--text); }
+
+  dialog { width: min(440px, calc(100vw - 32px)); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 24px; }
+  dialog::backdrop { background: rgb(6 14 18 / .75); }
+  dialog h2 { font-size: 1.25rem; margin-bottom: 12px; overflow-wrap: anywhere; }
+  dialog form { display: grid; gap: 14px; }
+  dialog .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); background: var(--text); color: #12242c; font-weight: 600; padding: 12px 18px; border-radius: 6px; overflow-wrap: anywhere; }
+  .toast:empty { display: none; }
+
+  @media (max-width: 760px) {
+    .page { padding: 14px 14px 88px; }
+    .log { grid-template-columns: minmax(0, 1fr); padding: 18px 16px; gap: 16px; margin-bottom: 28px; }
+    .log .bar, .details { grid-column: 1; grid-row: auto; }
+    .sum { gap: 0 7px; }
+    .sum input, .sum output { height: 84px; font-size: clamp(2rem, 10.5vw, 3.25rem); }
+    .sum .long { font-size: clamp(1.375rem, 6.5vw, 2rem); }
+    .sum output, .sum .op { line-height: 84px; }
+    .sum .op { height: 84px; font-size: 1.5rem; }
+    .log .submit .btn { width: 100%; }
+    .game-head h2 { font-size: 1.625rem; }
+    .totals { gap: 12px 28px; }
+    .totals dd { font-size: 2rem; }
+    /* Each session: date and numbers on one line, notes and actions below */
+    tr { display: grid; grid-template-columns: minmax(0, 1fr) 48px 56px 76px; }
+    tbody tr { border-top: 1px solid #2a4550; padding: 8px 0 4px; }
+    th, td, th:first-child, td:first-child { padding: 0; border: 0; width: auto; }
+    th { padding-bottom: 6px; }
+    th:last-child { display: none; }
+    td:first-child { display: contents; }
+    td:first-child > span { text-align: left; }
+    td .note { text-align: left; grid-column: 1 / -1; grid-row: 2; margin-top: 2px; }
+    td:last-child { grid-column: 1 / -1; grid-row: 3; }
+    .row-actions { justify-content: flex-start; gap: 16px; }
+    .row-actions button { min-height: 40px; padding: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <h1><a href="#" data-home>Game Stats Tracker</a></h1>
+    <button class="btn" id="addGame" type="button">Add game</button>
+  </header>
+
+  <p class="warning" id="storageWarning" role="alert" hidden></p>
+
+  <form class="log" id="logForm" novalidate hidden>
+    <h2>Log a session</h2>
+    <div class="sum">
+      <div><label for="logKills">Kills</label><input class="score" id="logKills" type="number" inputmode="numeric" min="0" max="99999" step="1" placeholder="0" autocomplete="off"></div>
+      <span class="op score" aria-hidden="true">÷</span>
+      <div><label for="logDeaths">Deaths</label><input class="score" id="logDeaths" type="number" inputmode="numeric" min="0" max="99999" step="1" placeholder="0" autocomplete="off"></div>
+      <span class="op score" aria-hidden="true">=</span>
+      <div class="result"><span>K/D</span><output class="score" id="logResult" for="logKills logDeaths">0.00</output></div>
+    </div>
+    <div class="bar" id="logBar" aria-hidden="true"><i></i><i></i></div>
+    <div class="details">
+      <label class="field"><span>Game</span><select id="logGame"></select></label>
+      <label class="field"><span>Date</span><input id="logDate" type="date"></label>
+      <label class="field"><span>Notes (optional)</span><input id="logNotes" type="text" maxlength="300" autocomplete="off"></label>
+    </div>
+    <div class="submit">
+      <p class="error" id="logError" role="alert"></p>
+      <button class="btn btn-main" type="submit">Log session</button>
+    </div>
+  </form>
+
+  <main id="view"></main>
+</div>
+
+<dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "game-stats-tracker";
+  const $ = (id) => document.getElementById(id);
+  const view = $("view");
+  const dialog = $("dialog");
+
+  // ---------- Saved data ----------
+  // { games: [{ id, name, sessions: [{ id, kills, deaths, date, notes, created }] }] }
+
+  let state = { games: [] };
+
+  function load() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) { state = { games: [] }; return; }
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data.games)) throw new Error("Unexpected data");
+      state = data;
+    } catch {
+      state = { games: [] };
+      if (raw) {
+        // Keep the unreadable copy, so the next save doesn't wipe it.
+        try { localStorage.setItem(STORAGE_KEY + "-backup", raw); } catch {}
+        warn(`Your saved data couldn't be read. A copy is kept in this browser's storage as "${STORAGE_KEY}-backup".`);
+      } else {
+        warn("This browser is blocking storage, so anything you log will be lost when you close the page.");
+      }
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      warn("Your latest change couldn't be saved in this browser. It will be lost when you close the page.");
+    }
+  }
+
+  function warn(message) {
+    $("storageWarning").textContent = message;
+    $("storageWarning").hidden = false;
+  }
+
+  // ---------- Helpers ----------
+
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const esc = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+
+  // With 0 deaths, the K/D is the number of kills.
+  const ratio = (kills, deaths) => (deaths === 0 ? kills : kills / deaths);
+  const kd = (kills, deaths) => ratio(kills, deaths).toFixed(2);
+
+  // Local date, not UTC, so a late-night session gets the right day.
+  function today() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function showDate(iso, withYear = true) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(withYear && { year: "numeric" }) });
+  }
+
+  const oldestFirst = (a, b) => a.date.localeCompare(b.date) || a.created - b.created;
+  const findGame = (id) => state.games.find((g) => g.id === id);
+
+  function statsFor(game) {
+    const kills = game.sessions.reduce((sum, s) => sum + s.kills, 0);
+    const deaths = game.sessions.reduce((sum, s) => sum + s.deaths, 0);
+    const best = game.sessions.reduce((top, s) => Math.max(top, ratio(s.kills, s.deaths)), 0);
+    return { kills, deaths, count: game.sessions.length, kd: kd(kills, deaths), best: best.toFixed(2) };
+  }
+
+  function barHtml(kills, deaths, className = "") {
+    const on = kills + deaths > 0;
+    return `<div class="bar ${on ? "on" : ""} ${className}" aria-hidden="true"><i style="flex-grow:${on ? kills : 1}"></i><i style="flex-grow:${on ? deaths : 1}"></i></div>`;
+  }
+
+  // Returns an error message, or "" when the session is fine.
+  function checkSession({ kills, deaths, date }) {
+    const valid = (v) => /^\d{1,5}$/.test(v);
+    if (kills === "" && deaths === "") return "Enter your kills and deaths.";
+    if (!valid(kills)) return "Enter kills as a whole number, 0 or more.";
+    if (!valid(deaths)) return "Enter deaths as a whole number, 0 or more.";
+    if (!date) return "Pick a date.";
+    if (date > today()) return "Pick today or an earlier date.";
+    return "";
+  }
+
+  function checkName(name, ignoreId) {
+    if (!name) return "Enter a name for the game.";
+    const taken = state.games.some((g) => g.id !== ignoreId && g.name.toLowerCase() === name.toLowerCase());
+    return taken ? `You already have a game called ${name}.` : "";
+  }
+
+  let toastTimer;
+  function toast(message) {
+    $("toast").textContent = message;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $("toast").textContent = ""; }, 3500);
+  }
+
+  // ---------- Moving between all games and one game ----------
+
+  let openId = null;
+
+  function idFromHash() {
+    const match = location.hash.match(/^#game-(.+)$/);
+    return match && findGame(match[1]) ? match[1] : null;
+  }
+
+  function go(id) {
+    openId = id;
+    try { location.hash = id ? `game-${id}` : ""; } catch {}
+    render();
+    if (id) $("logGame").value = id;
+    window.scrollTo(0, 0);
+    view.querySelector("h2")?.focus({ preventScroll: true });
+  }
+
+  window.addEventListener("hashchange", () => {
+    const id = idFromHash();
+    if (id !== openId) go(id);
+  });
+
+  // ---------- Screens ----------
+
+  function render() {
+    if (openId && !findGame(openId)) openId = null;
+    renderLogForm();
+    $("addGame").hidden = state.games.length === 0;
+    if (!state.games.length) renderFirstRun();
+    else if (openId) renderGame(findGame(openId));
+    else renderGames();
+  }
+
+  function renderLogForm() {
+    const select = $("logGame");
+    const current = select.value;
+    $("logForm").hidden = state.games.length === 0;
+    select.innerHTML = state.games.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("");
+    if (findGame(current)) select.value = current;
+    else select.value = openId || lastPlayedId();
+  }
+
+  function lastPlayedId() {
+    let id = state.games[0]?.id ?? "";
+    let latest = -1;
+    for (const g of state.games) for (const s of g.sessions) if (s.created > latest) { latest = s.created; id = g.id; }
+    return id;
+  }
+
+  function renderFirstRun() {
+    view.innerHTML = `
+      <section class="empty">
+        <h2>Add your first game</h2>
+        <p class="muted">Then log your kills and deaths after each session to see how your K/D changes.</p>
+        <form novalidate>
+          <label class="field"><span>Game name</span><input name="name" maxlength="60" autocomplete="off" placeholder="Valorant"></label>
+          <button class="btn btn-main" type="submit">Add game</button>
+          <p class="error" role="alert"></p>
+        </form>
+      </section>`;
+    const form = view.querySelector("form");
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      form.querySelector(".error").textContent = addGame(form.elements.name.value.trim());
+    });
+  }
+
+  function renderGames() {
+    view.innerHTML = `
+      <div class="section-head"><h2 tabindex="-1">Your games</h2></div>
+      <div class="games">${state.games.map((g) => {
+        const s = statsFor(g);
+        return `
+          <a class="game" href="#game-${esc(g.id)}" data-open="${esc(g.id)}">
+            <h3>${esc(g.name)}</h3>
+            <span class="kd score">${s.count ? s.kd : "–"}<small>Overall K/D</small></span>
+            ${barHtml(s.kills, s.deaths)}
+            <span class="facts">${s.count
+              ? `<span><b>${s.count.toLocaleString()}</b> session${s.count === 1 ? "" : "s"}</span><span>Best session <b>${s.best}</b></span>`
+              : "<span>No sessions yet</span>"}</span>
+          </a>`;
+      }).join("")}</div>`;
+  }
+
+  function renderGame(game) {
+    const s = statsFor(game);
+    const sessions = [...game.sessions].sort(oldestFirst);
+    view.innerHTML = `
+      <a class="back" href="#" data-home>Back to all games</a>
+      <div class="game-head">
+        <h2 tabindex="-1">${esc(game.name)}</h2>
+        <div>
+          <button class="btn" type="button" data-rename>Rename</button>
+          <button class="btn btn-danger" type="button" data-delete-game>Delete game</button>
+        </div>
+      </div>
+      ${s.count === 0 ? `
+        <div class="empty">
+          <h2>No sessions yet</h2>
+          <p class="muted">Enter your kills and deaths in the form above to log your first one.</p>
+        </div>` : `
+        <dl class="totals">
+          <div><dt>Overall K/D</dt><dd class="score">${s.kd}</dd></div>
+          <div><dt>Best session</dt><dd class="score">${s.best}</dd></div>
+          <div><dt>Sessions</dt><dd class="score">${s.count.toLocaleString()}</dd></div>
+        </dl>
+        ${barHtml(s.kills, s.deaths, "totals-bar")}
+        <p class="facts"><span>${plural(s.kills, "kill")}</span><span>${plural(s.deaths, "death")}</span></p>
+        <section class="block">
+          <h3>K/D over time</h3>
+          ${s.count < 2
+            ? `<p class="muted">Log one more session to see your chart.</p>`
+            : `<div class="chart" id="chart"></div><p class="muted chart-note">Dashed line: 1.00, one kill for every death.</p>`}
+        </section>
+        <section class="block">
+          <h3>Sessions</h3>
+          <table>
+            <thead><tr><th scope="col">Date</th><th scope="col">Kills</th><th scope="col">Deaths</th><th scope="col">K/D</th><th scope="col" aria-label="Actions"></th></tr></thead>
+            <tbody>${[...sessions].reverse().map((x) => `
+              <tr>
+                <td><span>${showDate(x.date)}</span>${x.notes ? `<div class="note">${esc(x.notes)}</div>` : ""}</td>
+                <td>${x.kills}</td>
+                <td>${x.deaths}</td>
+                <td><span class="score">${kd(x.kills, x.deaths)}</span></td>
+                <td><div class="row-actions">
+                  <button type="button" data-edit="${esc(x.id)}" aria-label="Edit session from ${showDate(x.date)}">Edit</button>
+                  <button type="button" data-delete="${esc(x.id)}" aria-label="Delete session from ${showDate(x.date)}">Delete</button>
+                </div></td>
+              </tr>`).join("")}</tbody>
+          </table>
+        </section>`}`;
+    if (s.count >= 2) drawChart($("chart"), sessions);
+  }
+
+  // ---------- Line chart ----------
+
+  function drawChart(box, sessions) {
+    const values = sessions.map((s) => ratio(s.kills, s.deaths));
+    const W = Math.max(260, box.clientWidth - 24);
+    const H = W < 500 ? 210 : 260;
+    const pad = { top: 14, right: 14, bottom: 28, left: 40 };
+
+    // Round the axis up to a clean step, always including the 1.00 line.
+    const peak = Math.max(1.2, ...values);
+    const rough = peak / 4;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough);
+    const top = Math.ceil(peak / step - 1e-9) * step;
+    const decimals = step >= 1 && step % 1 === 0 ? 0 : step * 10 % 1 === 0 ? 1 : 2;
+
+    const x = (i) => pad.left + (i * (W - pad.left - pad.right)) / (values.length - 1);
+    const y = (v) => pad.top + (1 - v / top) * (H - pad.top - pad.bottom);
+
+    let grid = "";
+    for (let t = 0; t <= top + 1e-9; t += step) {
+      grid += `<line x1="${pad.left}" x2="${W - pad.right}" y1="${y(t)}" y2="${y(t)}" stroke="#2a4550"/>
+               <text x="${pad.left - 8}" y="${y(t) + 4}" text-anchor="end">${t.toFixed(decimals)}</text>`;
+    }
+
+    // As many date labels as fit. Sessions are evenly spaced, so repeated dates are skipped.
+    const slots = Math.min(values.length, Math.max(2, Math.floor((W - pad.left) / 110)));
+    const manyYears = sessions[0].date.slice(0, 4) !== sessions.at(-1).date.slice(0, 4);
+    let dates = "";
+    let previous = "";
+    for (let n = 0; n < slots; n++) {
+      const i = Math.round((n * (values.length - 1)) / (slots - 1));
+      if (sessions[i].date === previous) continue;
+      previous = sessions[i].date;
+      const anchor = i === 0 ? "start" : i === values.length - 1 ? "end" : "middle";
+      dates += `<text x="${x(i)}" y="${H - 6}" text-anchor="${anchor}">${showDate(previous, manyYears)}</text>`;
+    }
+
+    const points = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+    const dots = values.length > 40 ? "" : points.map((p) => {
+      const [cx, cy] = p.split(",");
+      return `<circle cx="${cx}" cy="${cy}" r="4" fill="#f2c14b" stroke="#1a313b" stroke-width="2"/>`;
+    }).join("");
+
+    box.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Line chart of K/D for ${values.length} sessions, oldest to newest. The sessions table below lists every value.">
+        ${grid}
+        <line x1="${pad.left}" x2="${W - pad.right}" y1="${y(1)}" y2="${y(1)}" stroke="#a6bcc1" stroke-dasharray="4 4"/>
+        ${dates}
+        <polyline points="${points.join(" ")}" fill="none" stroke="#f2c14b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        ${dots}
+        <g class="cursor" visibility="hidden">
+          <line y1="${pad.top}" y2="${H - pad.bottom}" stroke="#a6bcc1"/>
+          <circle r="6" fill="#f2c14b" stroke="#1a313b" stroke-width="2"/>
+        </g>
+      </svg>
+      <div class="tip" hidden></div>`;
+
+    const svg = box.querySelector("svg");
+    const cursor = box.querySelector(".cursor");
+    const tip = box.querySelector(".tip");
+
+    function point(e) {
+      const r = svg.getBoundingClientRect();
+      const px = ((e.clientX - r.left) / r.width) * W;
+      const i = Math.max(0, Math.min(values.length - 1, Math.round(((px - pad.left) / (W - pad.left - pad.right)) * (values.length - 1))));
+      const s = sessions[i];
+      cursor.setAttribute("visibility", "visible");
+      cursor.firstElementChild.setAttribute("x1", x(i));
+      cursor.firstElementChild.setAttribute("x2", x(i));
+      cursor.lastElementChild.setAttribute("cx", x(i));
+      cursor.lastElementChild.setAttribute("cy", y(values[i]));
+      tip.innerHTML = `<b>${kd(s.kills, s.deaths)}</b>${plural(s.kills, "kill")}, ${plural(s.deaths, "death")}<br><span class="muted">${showDate(s.date)}</span>`;
+      tip.hidden = false;
+      const at = r.left - box.getBoundingClientRect().left + (x(i) / W) * r.width;
+      const left = at + 14 + tip.offsetWidth > box.clientWidth ? at - 14 - tip.offsetWidth : at + 14;
+      tip.style.left = `${Math.max(4, left)}px`;
+    }
+    svg.addEventListener("pointermove", point);
+    svg.addEventListener("pointerdown", point);
+    svg.addEventListener("pointerleave", () => { tip.hidden = true; cursor.setAttribute("visibility", "hidden"); });
+  }
+
+  let resizeTimer;
+  let lastWidth = window.innerWidth;
+  window.addEventListener("resize", () => {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const game = openId && findGame(openId);
+      if (game && $("chart")) drawChart($("chart"), [...game.sessions].sort(oldestFirst));
+    }, 120);
+  });
+
+  // ---------- Logging a session ----------
+
+  let dateChanged = false;
+
+  function resetDate() {
+    $("logDate").max = today();
+    if (!dateChanged) $("logDate").value = today();
+  }
+
+  function updateResult() {
+    const kills = Math.max(0, parseInt($("logKills").value, 10) || 0);
+    const deaths = Math.max(0, parseInt($("logDeaths").value, 10) || 0);
+    const text = kd(kills, deaths);
+    $("logResult").textContent = text;
+    $("logResult").classList.toggle("long", text.length > 4);
+    for (const id of ["logKills", "logDeaths"]) $(id).classList.toggle("long", $(id).value.length > 3);
+    const on = kills + deaths > 0;
+    $("logBar").classList.toggle("on", on);
+    $("logBar").children[0].style.flexGrow = on ? kills : 1;
+    $("logBar").children[1].style.flexGrow = on ? deaths : 1;
+  }
+
+  $("logKills").addEventListener("input", updateResult);
+  $("logDeaths").addEventListener("input", updateResult);
+  $("logDate").addEventListener("change", () => { dateChanged = true; });
+  // If the page was left open overnight, move the date on to today.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) resetDate(); });
+
+  $("logForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const entry = { kills: $("logKills").value.trim(), deaths: $("logDeaths").value.trim(), date: $("logDate").value };
+    const error = checkSession(entry);
+    $("logError").textContent = error;
+    if (error) {
+      (/kills/.test(error) ? $("logKills") : /deaths/.test(error) ? $("logDeaths") : $("logDate")).focus();
+      return;
+    }
+    const game = findGame($("logGame").value);
+    const session = { id: newId(), kills: +entry.kills, deaths: +entry.deaths, date: entry.date, notes: $("logNotes").value.trim(), created: Date.now() };
+    game.sessions.push(session);
+    save();
+
+    $("logKills").value = $("logDeaths").value = $("logNotes").value = "";
+    dateChanged = false;
+    resetDate();
+    updateResult();
+    render();
+    document.activeElement?.blur(); // closes the phone keyboard
+    toast(`Session logged: ${kd(session.kills, session.deaths)} K/D in ${game.name}`);
+  });
+
+  // ---------- Dialogs ----------
+
+  // onSubmit returns an error message to show, or nothing to close the dialog.
+  function openDialog({ title, body, action, danger, onSubmit }) {
+    dialog.innerHTML = `
+      <h2 id="dialogTitle">${esc(title)}</h2>
+      <form novalidate>
+        ${body}
+        <p class="error" role="alert"></p>
+        <div class="actions">
+          <button class="btn" type="button" data-cancel>Cancel</button>
+          <button class="btn ${danger ? "btn-danger-fill" : "btn-main"}" type="submit">${esc(action)}</button>
+        </div>
+      </form>`;
+    const form = dialog.querySelector("form");
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const error = onSubmit(form.elements);
+      if (error) form.querySelector(".error").textContent = error;
+      else dialog.close();
+    });
+    dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    dialog.showModal();
+    // Start on the first field, or on Cancel when the dialog deletes something.
+    const first = dialog.querySelector("input") || dialog.querySelector("[data-cancel]");
+    first.focus();
+    if (first.type === "text") first.select();
+  }
+
+  const nameField = (value = "") =>
+    `<label class="field"><span>Game name</span><input type="text" name="name" maxlength="60" autocomplete="off" value="${esc(value)}"></label>`;
+
+  function addGame(name) {
+    const error = checkName(name);
+    if (error) return error;
+    const game = { id: newId(), name, sessions: [] };
+    state.games.push(game);
+    save();
+    render();
+    $("logGame").value = game.id;
+    toast(`${name} added`);
+    return "";
+  }
+
+  function renameGame(game) {
+    openDialog({
+      title: "Rename game", body: nameField(game.name), action: "Save name",
+      onSubmit: (f) => {
+        const name = f.name.value.trim();
+        const error = checkName(name, game.id);
+        if (error) return error;
+        game.name = name;
+        save();
+        render();
+        toast("Name saved");
+      },
+    });
+  }
+
+  function deleteGame(game) {
+    const n = game.sessions.length;
+    openDialog({
+      title: `Delete ${game.name}?`,
+      body: `<p>${n ? `This also deletes its ${plural(n, "session")}. ` : ""}You can't undo this.</p>`,
+      action: "Delete game", danger: true,
+      onSubmit: () => {
+        state.games = state.games.filter((g) => g.id !== game.id);
+        save();
+        go(null);
+        toast(`${game.name} deleted`);
+      },
+    });
+  }
+
+  function editSession(game, s) {
+    openDialog({
+      title: "Edit session",
+      body: `
+        <div class="pair">
+          <label class="field"><span>Kills</span><input type="number" inputmode="numeric" min="0" step="1" name="kills" value="${s.kills}"></label>
+          <label class="field"><span>Deaths</span><input type="number" inputmode="numeric" min="0" step="1" name="deaths" value="${s.deaths}"></label>
+        </div>
+        <label class="field"><span>Date</span><input type="date" name="date" max="${today()}" value="${esc(s.date)}"></label>
+        <label class="field"><span>Notes (optional)</span><input type="text" name="notes" maxlength="300" autocomplete="off" value="${esc(s.notes)}"></label>`,
+      action: "Save changes",
+      onSubmit: (f) => {
+        const entry = { kills: f.kills.value.trim(), deaths: f.deaths.value.trim(), date: f.date.value };
+        const error = checkSession(entry);
+        if (error) return error;
+        Object.assign(s, { kills: +entry.kills, deaths: +entry.deaths, date: entry.date, notes: f.notes.value.trim() });
+        save();
+        render();
+        toast("Changes saved");
+      },
+    });
+  }
+
+  function deleteSession(game, s) {
+    openDialog({
+      title: "Delete this session?",
+      body: `<p>${showDate(s.date)}: ${plural(s.kills, "kill")}, ${plural(s.deaths, "death")}. You can't undo this.</p>`,
+      action: "Delete session", danger: true,
+      onSubmit: () => {
+        game.sessions = game.sessions.filter((x) => x.id !== s.id);
+        save();
+        render();
+        toast("Session deleted");
+      },
+    });
+  }
+
+  // ---------- Clicks ----------
+
+  $("addGame").addEventListener("click", () => {
+    openDialog({ title: "Add game", body: nameField(), action: "Add game", onSubmit: (f) => addGame(f.name.value.trim()) });
+  });
+
+  document.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const el = e.target.closest("[data-home], [data-open], [data-rename], [data-delete-game], [data-edit], [data-delete]");
+    if (!el) return;
+    e.preventDefault();
+    const data = el.dataset;
+    if ("home" in data) return go(null);
+    if ("open" in data) return go(data.open);
+    const game = findGame(openId);
+    if ("rename" in data) return renameGame(game);
+    if ("deleteGame" in data) return deleteGame(game);
+    const session = game.sessions.find((s) => s.id === (data.edit || data.delete));
+    if ("edit" in data) editSession(game, session);
+    else deleteSession(game, session);
+  });
+
+  // Keep two open tabs in step, so one doesn't overwrite the other.
+  window.addEventListener("storage", (e) => {
+    if (e.key !== STORAGE_KEY) return;
+    dialog.close();
+    load();
+    render();
+  });
+
+  // ---------- Start ----------
+
+  load();
+  openId = idFromHash();
+  resetDate();
+  render();
+})();
+</script>
+</body>
+</html>
